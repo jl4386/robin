@@ -72,9 +72,13 @@ class NewsClient:
             try:
                 results = client.list_ticker_news(
                     ticker=ticker,
-                    limit=limit * 3,
+                    limit=min(limit * 3, 50),  # page size, not total
                 )
+                count = 0
                 for item in results:
+                    if count >= limit * 3:
+                        break
+                    count += 1
                     source_url = getattr(item, "article_url", "") or ""
                     publisher = getattr(item, "publisher", None)
                     source_name = ""
