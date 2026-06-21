@@ -192,11 +192,8 @@ def create_oauth_provider(server_url: str) -> OAuthClientProvider:
         finally:
             callback_server.stop()
 
-    # Strip /mcp path for the server_url base
-    base_url = server_url.replace("/mcp/trading", "").replace("/mcp", "")
-
     return OAuthClientProvider(
-        server_url=base_url,
+        server_url=server_url,
         client_metadata=OAuthClientMetadata.model_validate({
             "client_name": "Robin Trading Agent",
             "redirect_uris": [f"http://localhost:{CALLBACK_PORT}/callback"],
