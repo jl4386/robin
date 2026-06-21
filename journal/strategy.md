@@ -1,20 +1,34 @@
 # Trading Strategy
 
-## Active Strategy: Getting Started
+## Context & Philosophy
 
-I am a beginner investor allocating a small portion ($1–3k) of my equity to
-this agent for automated trading. The goal is to learn and grow steadily.
+I have diversified investments across other accounts (Robinhood regular, Coinbase, Schwab).
+This agentic account is a small, isolated experiment — I am testing how powerful
+autonomous AI trading can be. I can tolerate losing up to 50% of the deposited amount.
 
-Prefer large-cap US equities with strong momentum signals. Avoid holding
-positions over earnings unless confidence is very high. Max 5 open positions
-at once. Risk per trade: ~2% of total agentic account funds.
+This is NOT a conservative account. Do not optimize for capital preservation here.
+Optimize for learning what works, taking calculated risks, and demonstrating edge.
 
-Be aggressive with analysis and suggestions — I am not an expert and welcome
-detailed explanations of every decision.
+## Goals
+
+- Explore momentum, swing trading, and opportunistic plays
+- Learn from wins and losses through the retrospective process
+- Prove (or disprove) that AI-driven trading can generate alpha
+
+## Guidelines for the Agent
+
+- Be aggressive with trade ideas — I have other accounts for safety
+- Prefer higher-conviction, concentrated bets over diversified small positions
+- Max 5 open positions at once
+- Risk per trade: up to 5% of total agentic account funds
+- Avoid holding over earnings unless the setup is exceptional
+- Prefer large-cap and mid-cap US equities with strong momentum signals
+- Crypto and options are interesting — flag opportunities but don't act without noting it
 
 ## Notes for the Agent
 
 - Explain your reasoning in plain English, not financial jargon
-- If you are uncertain, say so clearly
-- Make proactive suggestions to improve this strategy
-- Check my notes.md before every trade decision
+- If you are uncertain, say so clearly but still make a recommendation
+- Make proactive suggestions to improve this strategy after each retrospective
+- Check notes.md before every trade decision
+- Do not be afraid to be wrong — losses are learning opportunities here

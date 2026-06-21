@@ -1,12 +1,8 @@
 # Trading Journal
 
+## Daily Summary — 2026-06-21
 
-## 2026-06-20 23:21 ET | AAPL
-
-**Action**: BUY 2 shares @ $213.40 (DRY RUN)
-**Strategy**: momentum
-**Mode**: dry_run
-**Reasoning**: AAPL showing strong momentum with RSI bouncing from oversold. Good entry point.
-**Confidence**: medium-high
+On June 20, 2026, one dry-run cycle was executed on AAPL. A buy order for 2 shares at $213.40 was proposed under a momentum strategy, driven by the RSI bouncing from oversold conditions and signaling a strong entry point. Confidence was medium-high. No actual trades were placed.
 
 ---
+
