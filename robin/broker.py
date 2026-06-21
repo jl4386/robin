@@ -107,7 +107,7 @@ class RobinhoodMCP:
             # Get accounts to find the agentic account number
             result = await session.call_tool("get_accounts", {})
             data = _extract_data(result)
-            print(f"[broker] Accounts response: {json.dumps(data, indent=2)[:500]}")
+            print(f"[broker] Accounts response: {json.dumps(data, indent=2)[:2000]}")
 
             # Try to extract account number from various response shapes
             self._account_number = _find_account_number(data)
@@ -298,25 +298,43 @@ def _extract_data(result: Any) -> Any:
 
 
 def _find_account_number(data: Any) -> str | None:
-    """Extract account number from get_accounts response."""
-    # Direct field
+    """Extract agentic account number from get_accounts response.
+
+    Robinhood returns: {"data": {"accounts": [...]}}
+    We look for the account with agentic_allowed=true.
+    If none found, fall back to any account.
+    """
+    # Unwrap {"data": ...} envelope
+    if isinstance(data, dict) and "data" in data:
+        data = data["data"]
+
+    # Collect accounts list from various shapes
+    accounts: list[dict] = []
     if isinstance(data, dict):
-        for key in ("account_number", "accountNumber", "account_id"):
-            if key in data:
-                return str(data[key])
-        # Nested in accounts list
         accounts = data.get("accounts", data.get("results", []))
-        if isinstance(accounts, list) and accounts:
-            for acc in accounts:
-                if isinstance(acc, dict):
-                    for key in ("account_number", "accountNumber", "account_id"):
-                        if key in acc:
-                            return str(acc[key])
-    # If data is a list of accounts
-    if isinstance(data, list) and data:
-        for acc in data:
-            if isinstance(acc, dict):
-                for key in ("account_number", "accountNumber", "account_id"):
-                    if key in acc:
-                        return str(acc[key])
+        if not accounts:
+            # Maybe data itself is an account
+            for key in ("account_number", "accountNumber", "account_id"):
+                if key in data:
+                    return str(data[key])
+    elif isinstance(data, list):
+        accounts = data
+
+    if not accounts:
+        return None
+
+    # Prefer the agentic account
+    for acc in accounts:
+        if isinstance(acc, dict) and acc.get("agentic_allowed"):
+            for key in ("account_number", "accountNumber", "account_id"):
+                if key in acc:
+                    return str(acc[key])
+
+    # Fallback: first account with an account_number
+    for acc in accounts:
+        if isinstance(acc, dict):
+            for key in ("account_number", "accountNumber", "account_id"):
+                if key in acc:
+                    return str(acc[key])
+
     return None
