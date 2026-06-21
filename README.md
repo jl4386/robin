@@ -229,18 +229,6 @@ news:
 
 ---
 
-## Estimated Costs
-
-Using DeepSeek v4 Pro via OpenRouter at 5-minute polling:
-
-| Item | Cost |
-|------|------|
-| ~78 cycles/week × ~7k tokens | ~$0.57/week |
-| Retrospective (bi-weekly) | ~$0.05 |
-| **Total** | **~$0.60/week** |
-
----
-
 ## Troubleshooting
 
 **Agent not connecting to Robinhood**
