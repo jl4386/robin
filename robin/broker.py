@@ -10,7 +10,6 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
@@ -70,12 +69,11 @@ class RobinhoodMCP:
         """Call an MCP tool on the Robinhood server."""
         oauth_provider = create_oauth_provider(self._mcp_url)
 
-        async with httpx.AsyncClient(auth=oauth_provider, follow_redirects=True) as http_client:
-            async with streamablehttp_client(url=self._mcp_url, http_client=http_client) as (r, w, _):
-                async with ClientSession(r, w) as session:
-                    await session.initialize()
-                    result = await session.call_tool(name, arguments or {})
-                    return result
+        async with streamablehttp_client(url=self._mcp_url, auth=oauth_provider) as (r, w, _):
+            async with ClientSession(r, w) as session:
+                await session.initialize()
+                result = await session.call_tool(name, arguments or {})
+                return result
 
     # -----------------------------------------------------------------------
     # Portfolio & Positions
