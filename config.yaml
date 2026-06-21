@@ -1,16 +1,16 @@
 llm:
   provider: openrouter
-  model: anthropic/claude-opus-4-6
+  model: deepseek/deepseek-v4-pro
 robinhood:
   mcp_url: https://agent.robinhood.com/mcp/trading
 polling:
-  interval_minutes: 15
+  interval_minutes: 5
   trading_hours:
     start: 09:45
     end: '15:45'
     timezone: America/New_York
 execution:
-  mode: dry_run
+  mode: auto
   approval_threshold: 0.3
 risk:
   max_position_size: 0.3
