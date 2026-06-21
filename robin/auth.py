@@ -54,7 +54,7 @@ class FileTokenStorage(TokenStorage):
         return None
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
-        self._data["tokens"] = tokens.model_dump()
+        self._data["tokens"] = tokens.model_dump(mode="json")
         self._save()
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
@@ -64,7 +64,7 @@ class FileTokenStorage(TokenStorage):
         return None
 
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
-        self._data["client_info"] = client_info.model_dump()
+        self._data["client_info"] = client_info.model_dump(mode="json")
         self._save()
 
 
