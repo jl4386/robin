@@ -19,5 +19,14 @@ build/
 .robin_pid
 robin.log
 
+# Journal (contains trade history and personal notes)
+journal/
+
+# Private planning
+TODO.md
+
+# Swap files
+*.swp
+
 # macOS
 .DS_Store
