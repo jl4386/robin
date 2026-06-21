@@ -1,0 +1,72 @@
+# Robin — AI Trading Agent Configuration
+
+llm:
+  provider: openrouter          # openrouter | anthropic | openai
+  model: anthropic/claude-opus-4-6
+  # scan_model: anthropic/claude-haiku-4-5  # optional: faster model for news scanning
+
+robinhood:
+  mcp_url: https://agent.robinhood.com/mcp/trading
+
+polling:
+  interval_minutes: 15
+  trading_hours:
+    start: "09:45"
+    end: "15:45"
+    timezone: America/New_York
+
+execution:
+  mode: auto                    # auto | suggest | dry_run
+  approval_threshold: 0.30      # trades > 30% of balance require approval
+
+risk:
+  max_position_size: 0.30       # single position max % of balance
+  max_concentration: 0.40       # single ticker max % of balance
+  max_daily_loss: 0.12          # halt agent if daily loss exceeds 12%
+  loss_cooldown_cycles: 1       # cycles to skip after a significant loss
+  loss_cooldown_trigger: 0.05   # single-trade loss % that triggers cooldown
+  earnings_behavior: skip       # skip | flag | allow
+  market_regime_check: true     # reduce sizing when SPY below 50-day MA
+
+news:
+  provider: polygon             # polygon | newsapi
+  max_articles_per_cycle: 5
+  global_whitelist:
+    - reuters.com
+    - bloomberg.com
+    - wsj.com
+    - seekingalpha.com
+  # ticker_whitelist:
+  #   TSLA:
+  #     - electrek.co
+
+notifications:
+  channels:
+    email:
+      enabled: true
+      provider: smtp
+      host: smtp.gmail.com
+      port: 587
+      triggers:
+        - daily_summary
+        - retro_report
+        - approval_request
+        - agent_halted
+        - model_swap
+        - deep_review
+
+retrospective:
+  enabled: true
+  schedule: "0 18 * * 0/2"     # bi-weekly Sunday 6pm ET
+  lookback_weeks: 2
+  auto_apply_strategy: true
+  triggers:
+    - schedule
+    - model_swap
+    - manual
+
+i18n:
+  languages:
+    - en
+    - zh
+  email_format: combined        # combined | separate

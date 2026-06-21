@@ -1,0 +1,20 @@
+# Environment
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+
+# uv
+.python-version
+
+# Runtime state
+.robin_state.json
+
+# macOS
+.DS_Store
