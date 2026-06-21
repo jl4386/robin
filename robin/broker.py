@@ -1,0 +1,249 @@
+"""Robinhood MCP connector.
+
+Connects to Robinhood's Agentic Trading MCP server via Streamable HTTP.
+Wraps MCP tool calls into clean async Python methods.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+from robin.config import AppConfig, Secrets, get_config, get_secrets
+
+
+@dataclass
+class Position:
+    ticker: str
+    quantity: float
+    avg_cost: float
+    current_price: float
+    market_value: float
+    unrealized_pl: float
+    unrealized_pl_pct: float
+
+
+@dataclass
+class Portfolio:
+    equity: float
+    buying_power: float
+    positions: list[Position] = field(default_factory=list)
+
+
+@dataclass
+class Order:
+    id: str
+    ticker: str
+    side: str  # buy | sell
+    quantity: float
+    price: float | None
+    status: str
+    created_at: str
+
+
+@dataclass
+class OrderPreview:
+    ticker: str
+    side: str
+    quantity: float
+    estimated_price: float
+    estimated_total: float
+    warnings: list[str] = field(default_factory=list)
+
+
+class RobinhoodMCP:
+    """Async client for Robinhood's agentic trading MCP server."""
+
+    def __init__(self, cfg: AppConfig | None = None, secrets: Secrets | None = None):
+        self._cfg = cfg or get_config()
+        self._secrets = secrets or get_secrets()
+        self._mcp_url = self._cfg.robinhood.mcp_url
+        self._session: ClientSession | None = None
+
+    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
+        """Call an MCP tool on the Robinhood server."""
+        headers = {}
+        if self._secrets.robinhood_mcp_token:
+            headers["Authorization"] = f"Bearer {self._secrets.robinhood_mcp_token}"
+
+        async with streamablehttp_client(self._mcp_url, headers=headers) as (r, w, _):
+            async with ClientSession(r, w) as session:
+                await session.initialize()
+                result = await session.call_tool(name, arguments or {})
+                return result
+
+    # -----------------------------------------------------------------------
+    # Portfolio & Positions
+    # -----------------------------------------------------------------------
+
+    async def get_portfolio(self) -> Portfolio:
+        """Get full portfolio overview including positions."""
+        result = await self._call_tool("get_portfolio")
+        data = _extract_data(result)
+
+        positions = []
+        for p in data.get("positions", []):
+            positions.append(Position(
+                ticker=p.get("symbol", ""),
+                quantity=float(p.get("quantity", 0)),
+                avg_cost=float(p.get("average_buy_price", 0)),
+                current_price=float(p.get("current_price", 0)),
+                market_value=float(p.get("market_value", 0)),
+                unrealized_pl=float(p.get("unrealized_pl", 0)),
+                unrealized_pl_pct=float(p.get("unrealized_pl_pct", 0)),
+            ))
+
+        return Portfolio(
+            equity=float(data.get("equity", 0)),
+            buying_power=float(data.get("buying_power", 0)),
+            positions=positions,
+        )
+
+    async def get_buying_power(self) -> float:
+        result = await self._call_tool("get_accounts")
+        data = _extract_data(result)
+        return float(data.get("buying_power", 0))
+
+    async def get_equity_positions(self) -> list[Position]:
+        result = await self._call_tool("get_equity_positions")
+        data = _extract_data(result)
+        positions = []
+        for p in data if isinstance(data, list) else data.get("positions", []):
+            positions.append(Position(
+                ticker=p.get("symbol", ""),
+                quantity=float(p.get("quantity", 0)),
+                avg_cost=float(p.get("average_buy_price", 0)),
+                current_price=float(p.get("current_price", 0)),
+                market_value=float(p.get("market_value", 0)),
+                unrealized_pl=float(p.get("unrealized_pl", 0)),
+                unrealized_pl_pct=float(p.get("unrealized_pl_pct", 0)),
+            ))
+        return positions
+
+    # -----------------------------------------------------------------------
+    # Orders
+    # -----------------------------------------------------------------------
+
+    async def get_order_history(self, limit: int = 20) -> list[Order]:
+        result = await self._call_tool("get_equity_orders")
+        data = _extract_data(result)
+        orders = []
+        items = data if isinstance(data, list) else data.get("orders", [])
+        for o in items[:limit]:
+            orders.append(Order(
+                id=o.get("id", ""),
+                ticker=o.get("symbol", ""),
+                side=o.get("side", ""),
+                quantity=float(o.get("quantity", 0)),
+                price=float(o["price"]) if o.get("price") else None,
+                status=o.get("state", o.get("status", "")),
+                created_at=o.get("created_at", ""),
+            ))
+        return orders
+
+    async def review_order(
+        self, ticker: str, side: str, quantity: float
+    ) -> OrderPreview:
+        """Simulate an order and get pre-trade warnings."""
+        result = await self._call_tool("review_equity_order", {
+            "symbol": ticker,
+            "side": side,
+            "quantity": quantity,
+        })
+        data = _extract_data(result)
+        return OrderPreview(
+            ticker=ticker,
+            side=side,
+            quantity=quantity,
+            estimated_price=float(data.get("estimated_price", 0)),
+            estimated_total=float(data.get("estimated_total", 0)),
+            warnings=data.get("warnings", []),
+        )
+
+    async def place_order(
+        self,
+        ticker: str,
+        side: str,
+        quantity: float,
+        order_type: str = "market",
+        limit_price: float | None = None,
+    ) -> Order:
+        """Place an equity order in the agentic account."""
+        args: dict[str, Any] = {
+            "symbol": ticker,
+            "side": side,
+            "quantity": quantity,
+            "type": order_type,
+        }
+        if limit_price is not None:
+            args["limit_price"] = limit_price
+
+        result = await self._call_tool("place_equity_order", args)
+        data = _extract_data(result)
+        return Order(
+            id=data.get("id", ""),
+            ticker=ticker,
+            side=side,
+            quantity=quantity,
+            price=float(data["price"]) if data.get("price") else limit_price,
+            status=data.get("state", data.get("status", "submitted")),
+            created_at=data.get("created_at", ""),
+        )
+
+    async def cancel_order(self, order_id: str) -> bool:
+        result = await self._call_tool("cancel_equity_order", {"order_id": order_id})
+        return True
+
+    # -----------------------------------------------------------------------
+    # Quotes & Research
+    # -----------------------------------------------------------------------
+
+    async def get_quotes(self, tickers: list[str]) -> dict[str, float]:
+        """Get current prices for a list of tickers."""
+        result = await self._call_tool("get_equity_quotes", {"symbols": tickers})
+        data = _extract_data(result)
+        quotes = {}
+        items = data if isinstance(data, list) else data.get("quotes", [])
+        for q in items:
+            symbol = q.get("symbol", "")
+            price = float(q.get("last_trade_price", q.get("price", 0)))
+            if symbol:
+                quotes[symbol] = price
+        return quotes
+
+    async def get_analyst_notes(self, ticker: str | None = None) -> list[dict]:
+        """Get analyst notes — optionally filtered by ticker."""
+        args = {"symbol": ticker} if ticker else {}
+        result = await self._call_tool("search", args)
+        data = _extract_data(result)
+        notes = data if isinstance(data, list) else data.get("notes", [])
+        return notes
+
+    # -----------------------------------------------------------------------
+    # Watchlist
+    # -----------------------------------------------------------------------
+
+    async def get_watchlists(self) -> list[dict]:
+        result = await self._call_tool("get_watchlists")
+        return _extract_data(result)
+
+    async def add_to_watchlist(self, ticker: str) -> bool:
+        await self._call_tool("add_to_watchlist", {"symbol": ticker})
+        return True
+
+
+def _extract_data(result: Any) -> Any:
+    """Extract data from MCP tool result, handling various response formats."""
+    if hasattr(result, "content"):
+        for block in result.content:
+            if hasattr(block, "text"):
+                import json
+                try:
+                    return json.loads(block.text)
+                except (json.JSONDecodeError, TypeError):
+                    return {"raw": block.text}
+    return result if isinstance(result, (dict, list)) else {}
