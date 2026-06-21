@@ -1,7 +1,7 @@
 """Robinhood MCP connector.
 
-Connects to Robinhood's Agentic Trading MCP server via Streamable HTTP.
-Wraps MCP tool calls into clean async Python methods.
+Connects to Robinhood's Agentic Trading MCP server via Streamable HTTP
+with OAuth 2.1 authentication (browser-based on first run, then reuses token).
 """
 
 from __future__ import annotations
@@ -10,9 +10,11 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
+from robin.auth import create_oauth_provider
 from robin.config import AppConfig, Secrets, get_config, get_secrets
 
 
@@ -66,15 +68,14 @@ class RobinhoodMCP:
 
     async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
         """Call an MCP tool on the Robinhood server."""
-        headers = {}
-        if self._secrets.robinhood_mcp_token:
-            headers["Authorization"] = f"Bearer {self._secrets.robinhood_mcp_token}"
+        oauth_provider = create_oauth_provider(self._mcp_url)
 
-        async with streamablehttp_client(self._mcp_url, headers=headers) as (r, w, _):
-            async with ClientSession(r, w) as session:
-                await session.initialize()
-                result = await session.call_tool(name, arguments or {})
-                return result
+        async with httpx.AsyncClient(auth=oauth_provider, follow_redirects=True) as http_client:
+            async with streamablehttp_client(url=self._mcp_url, http_client=http_client) as (r, w, _):
+                async with ClientSession(r, w) as session:
+                    await session.initialize()
+                    result = await session.call_tool(name, arguments or {})
+                    return result
 
     # -----------------------------------------------------------------------
     # Portfolio & Positions

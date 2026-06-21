@@ -15,6 +15,9 @@ build/
 
 # Runtime state
 .robin_state.json
+.robin_tokens.json
+.robin_pid
+robin.log
 
 # macOS
 .DS_Store
