@@ -129,6 +129,118 @@ def auth():
         raise typer.Exit(1)
 
 
+@app.command("test-email")
+def test_email():
+    """Send a test email with instructions on how to interact with Robin."""
+    from robin.email import EmailSender
+
+    cfg = load_config()
+    sender = EmailSender(cfg=cfg)
+
+    if not sender.enabled:
+        console.print("[red]Email not configured. Set EMAIL_USER, EMAIL_APP_PASSWORD, EMAIL_TO in .env[/red]")
+        raise typer.Exit(1)
+
+    subject = "[Robin] Test Email — Setup Confirmed"
+    body = """Robin Trading Agent — Email Setup Confirmed
+============================================
+
+Your email notifications are working. Here's how Robin will communicate with you:
+
+NOTIFICATIONS YOU'LL RECEIVE
+-----------------------------
+
+1. Daily Summary (after market close)
+   - Today's trades, P&L, and portfolio snapshot
+
+2. Trade Approval Requests
+   - Sent when a trade exceeds 30% of your account balance
+   - Reply YES to approve, NO to reject
+   - Robin checks for your reply on the next poll cycle (within 15 min)
+
+3. Agent Halted
+   - Sent if the daily loss limit (12%) is hit
+   - Agent auto-switches to dry_run mode until next trading day
+
+4. Retrospective Reports (bi-weekly)
+   - Deep review of all trades, patterns, and lessons learned
+   - Includes both English and Chinese versions
+
+5. Model Swap
+   - Sent when you change the LLM model in config
+   - A baseline review is triggered automatically
+
+HOW TO REPLY TO APPROVAL EMAILS
+---------------------------------
+
+When Robin asks for trade approval:
+
+  Subject: [Robin] Approval: BUY 5 AAPL
+
+Just reply with:
+  YES  — to approve the trade
+  NO   — to reject it
+
+Robin checks your inbox every 15 minutes during market hours.
+
+CLI QUICK REFERENCE
+--------------------
+
+  robin start              Start the agent (polls during market hours)
+  robin start --daemon     Run in background
+  robin stop               Stop the agent
+  robin status             Current positions and P&L
+  robin journal            View recent journal entries
+  robin journal "AAPL"     Search journal for a ticker
+  robin note "your text"   Leave a note for the agent
+  robin mode set suggest   Require approval for every trade
+  robin mode set auto      Auto-execute within safety limits
+  robin mode set dry_run   Simulate only, no real trades
+  robin retro              Run a deep review manually
+  robin strategy show      View current strategy
+  robin strategy review    Ask the agent to review strategy
+
+Happy trading!
+— Robin
+"""
+
+    zh_body = """
+============================================
+Robin 交易代理 — 邮件设置确认
+============================================
+
+邮件通知已配置成功。以下是 Robin 与你沟通的方式：
+
+你会收到的通知
+--------------
+
+1. 每日摘要（收盘后）— 当天交易、盈亏和持仓快照
+2. 交易审批请求 — 当交易超过账户余额的30%时发送，回复 YES 或 NO
+3. 代理暂停通知 — 当日亏损达到12%限制时发送
+4. 双周复盘报告 — 包含英文和中文版本
+5. 模型切换通知 — 当你更换 LLM 模型时发送
+
+如何回复审批邮件
+-----------------
+
+收到审批请求时，直接回复：
+  YES — 批准交易
+  NO  — 拒绝交易
+
+Robin 在交易时段每15分钟检查一次收件箱。
+"""
+
+    combined = body + "\n" + zh_body
+    ok = sender._send(subject, combined)
+
+    if ok:
+        console.print("[bold green]Test email sent successfully![/bold green]")
+        console.print(f"  Check your inbox at: {cfg.notifications.channels['email'].host}")
+    else:
+        console.print("[red]Failed to send test email. Check your .env credentials.[/red]")
+        raise typer.Exit(1)
+
+
 @app.command()
 def stop():
     """Stop the running agent (sends SIGTERM to background process)."""
