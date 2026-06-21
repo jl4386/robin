@@ -2,13 +2,17 @@
 
 Connects to Robinhood's Agentic Trading MCP server via Streamable HTTP
 with OAuth 2.1 authentication (browser-based on first run, then reuses token).
+
+On first connect, discovers the agentic account number and available tools.
+Injects account_number into all subsequent tool calls automatically.
 """
 
 from __future__ import annotations
 
-import asyncio
+import json
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, AsyncIterator
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
@@ -63,17 +67,54 @@ class RobinhoodMCP:
         self._cfg = cfg or get_config()
         self._secrets = secrets or get_secrets()
         self._mcp_url = self._cfg.robinhood.mcp_url
-        self._session: ClientSession | None = None
+        self._account_number: str | None = None
+        self._available_tools: list[str] = []
 
-    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        """Call an MCP tool on the Robinhood server."""
+    @asynccontextmanager
+    async def _session(self) -> AsyncIterator[ClientSession]:
+        """Open an authenticated MCP session."""
         oauth_provider = create_oauth_provider(self._mcp_url)
-
         async with streamablehttp_client(url=self._mcp_url, auth=oauth_provider) as (r, w, _):
             async with ClientSession(r, w) as session:
                 await session.initialize()
-                result = await session.call_tool(name, arguments or {})
-                return result
+                yield session
+
+    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
+        """Call an MCP tool, auto-injecting account_number."""
+        args = dict(arguments) if arguments else {}
+
+        # Inject account_number if we have it and the call doesn't already include one
+        if self._account_number and "account_number" not in args:
+            args["account_number"] = self._account_number
+
+        async with self._session() as session:
+            result = await session.call_tool(name, args)
+            return result
+
+    # -----------------------------------------------------------------------
+    # Discovery & Connection
+    # -----------------------------------------------------------------------
+
+    async def connect(self) -> None:
+        """Connect, discover tools, and find the agentic account number."""
+        async with self._session() as session:
+            # Discover available tools
+            tools_result = await session.list_tools()
+            if hasattr(tools_result, "tools"):
+                self._available_tools = [t.name for t in tools_result.tools]
+                print(f"[broker] Available tools: {', '.join(self._available_tools)}")
+
+            # Get accounts to find the agentic account number
+            result = await session.call_tool("get_accounts", {})
+            data = _extract_data(result)
+            print(f"[broker] Accounts response: {json.dumps(data, indent=2)[:500]}")
+
+            # Try to extract account number from various response shapes
+            self._account_number = _find_account_number(data)
+            if self._account_number:
+                print(f"[broker] Using account: {self._account_number}")
+            else:
+                print("[broker] Warning: could not auto-detect account number")
 
     # -----------------------------------------------------------------------
     # Portfolio & Positions
@@ -81,6 +122,9 @@ class RobinhoodMCP:
 
     async def get_portfolio(self) -> Portfolio:
         """Get full portfolio overview including positions."""
+        if not self._account_number:
+            await self.connect()
+
         result = await self._call_tool("get_portfolio")
         data = _extract_data(result)
 
@@ -216,7 +260,9 @@ class RobinhoodMCP:
 
     async def get_analyst_notes(self, ticker: str | None = None) -> list[dict]:
         """Get analyst notes — optionally filtered by ticker."""
-        args = {"symbol": ticker} if ticker else {}
+        args: dict[str, Any] = {}
+        if ticker:
+            args["symbol"] = ticker
         result = await self._call_tool("search", args)
         data = _extract_data(result)
         notes = data if isinstance(data, list) else data.get("notes", [])
@@ -235,14 +281,42 @@ class RobinhoodMCP:
         return True
 
 
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
 def _extract_data(result: Any) -> Any:
     """Extract data from MCP tool result, handling various response formats."""
     if hasattr(result, "content"):
         for block in result.content:
             if hasattr(block, "text"):
-                import json
                 try:
                     return json.loads(block.text)
                 except (json.JSONDecodeError, TypeError):
                     return {"raw": block.text}
     return result if isinstance(result, (dict, list)) else {}
+
+
+def _find_account_number(data: Any) -> str | None:
+    """Extract account number from get_accounts response."""
+    # Direct field
+    if isinstance(data, dict):
+        for key in ("account_number", "accountNumber", "account_id"):
+            if key in data:
+                return str(data[key])
+        # Nested in accounts list
+        accounts = data.get("accounts", data.get("results", []))
+        if isinstance(accounts, list) and accounts:
+            for acc in accounts:
+                if isinstance(acc, dict):
+                    for key in ("account_number", "accountNumber", "account_id"):
+                        if key in acc:
+                            return str(acc[key])
+    # If data is a list of accounts
+    if isinstance(data, list) and data:
+        for acc in data:
+            if isinstance(acc, dict):
+                for key in ("account_number", "accountNumber", "account_id"):
+                    if key in acc:
+                        return str(acc[key])
+    return None

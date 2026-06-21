@@ -111,6 +111,7 @@ def auth():
     console.print("Your browser should open for authorization.\n")
 
     try:
+        asyncio.run(broker.connect())
         portfolio = asyncio.run(broker.get_portfolio())
         console.print(f"[bold green]Connected successfully![/bold green]")
         console.print(f"  Equity: ${portfolio.equity:,.2f}")
