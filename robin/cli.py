@@ -1,0 +1,356 @@
+"""CLI interface — Typer-based commands for controlling the Robin agent."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from robin.config import get_config, load_config, reload_config
+from robin.executor import DailyState
+from robin.journal import (
+    JOURNAL_FILE,
+    NOTES_FILE,
+    STRATEGY_FILE,
+    TRADES_FILE,
+    append_note,
+    read_strategy,
+    read_watchlist,
+    update_watchlist,
+)
+
+app = typer.Typer(
+    name="robin",
+    help="Robin — AI Trading Agent for Robinhood Agentic Trading",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+# ---------------------------------------------------------------------------
+# start / stop / status
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def start():
+    """Start the polling loop (runs during market hours)."""
+    from robin.scheduler import Scheduler
+
+    cfg = load_config()
+    console.print(f"[bold green]Starting Robin agent[/bold green]")
+    console.print(f"  Mode: {cfg.execution.mode}")
+    console.print(f"  Model: {cfg.llm.model}")
+    console.print(f"  Poll interval: {cfg.polling.interval_minutes}m")
+    console.print(f"  Daily loss limit: {cfg.risk.max_daily_loss * 100:.0f}%")
+
+    scheduler = Scheduler(cfg=cfg)
+    asyncio.run(scheduler.run())
+
+
+@app.command()
+def stop():
+    """Stop the running agent (sends SIGTERM to background process)."""
+    pid_file = Path(".robin_pid")
+    if pid_file.exists():
+        pid = int(pid_file.read_text().strip())
+        try:
+            os.kill(pid, 15)  # SIGTERM
+            console.print(f"[yellow]Sent stop signal to PID {pid}[/yellow]")
+            pid_file.unlink()
+        except ProcessLookupError:
+            console.print("[red]Agent not running (stale PID file removed)[/red]")
+            pid_file.unlink()
+    else:
+        console.print("[yellow]No running agent found. Use Ctrl+C if running in foreground.[/yellow]")
+
+
+@app.command()
+def status():
+    """Show current positions, today's P&L, and agent mode."""
+    cfg = load_config()
+    state = DailyState.load()
+
+    table = Table(title="Robin Agent Status")
+    table.add_column("Setting", style="cyan")
+    table.add_column("Value", style="white")
+
+    table.add_row("Mode", cfg.execution.mode)
+    table.add_row("Model", cfg.llm.model)
+    table.add_row("Date", state.date or "(not started)")
+    table.add_row("Starting Equity", f"${state.starting_equity:,.2f}" if state.starting_equity else "—")
+    table.add_row(
+        "Today's P&L",
+        f"${state.realized_pl:+,.2f}" if state.date else "—",
+    )
+    table.add_row("Trades Today", str(state.trades_count))
+    table.add_row("Halted", "YES" if state.halted else "no")
+    table.add_row("Cooldown", f"{state.cooldown_remaining} cycles" if state.cooldown_remaining else "none")
+    table.add_row("Approval Threshold", f"{cfg.execution.approval_threshold * 100:.0f}%")
+    table.add_row("Max Daily Loss", f"{cfg.risk.max_daily_loss * 100:.0f}%")
+
+    console.print(table)
+
+    # Watchlist
+    pinned, auto = read_watchlist()
+    if pinned or auto:
+        console.print(f"\n[bold]Watchlist[/bold]: pinned={pinned}, auto={auto}")
+
+
+# ---------------------------------------------------------------------------
+# journal
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def journal(
+    search: str = typer.Argument(None, help="Search term to filter journal entries"),
+    lines: int = typer.Option(30, "--lines", "-n", help="Number of lines to show"),
+):
+    """View recent journal entries, optionally filtered by search term."""
+    if not JOURNAL_FILE.exists():
+        console.print("[yellow]No journal entries yet.[/yellow]")
+        return
+
+    content = JOURNAL_FILE.read_text()
+    if search:
+        matching = []
+        current_block: list[str] = []
+        for line in content.splitlines():
+            if line.startswith("## "):
+                if current_block and any(search.lower() in l.lower() for l in current_block):
+                    matching.extend(current_block)
+                current_block = [line]
+            else:
+                current_block.append(line)
+        # Check last block
+        if current_block and any(search.lower() in l.lower() for l in current_block):
+            matching.extend(current_block)
+
+        if matching:
+            console.print("\n".join(matching[-lines:]))
+        else:
+            console.print(f"[yellow]No journal entries matching '{search}'[/yellow]")
+    else:
+        all_lines = content.splitlines()
+        console.print("\n".join(all_lines[-lines:]))
+
+
+# ---------------------------------------------------------------------------
+# strategy
+# ---------------------------------------------------------------------------
+
+strategy_app = typer.Typer(help="Manage trading strategy")
+app.add_typer(strategy_app, name="strategy")
+
+
+@strategy_app.command("show")
+def strategy_show():
+    """Show current strategy."""
+    console.print(read_strategy())
+
+
+@strategy_app.command("edit")
+def strategy_edit():
+    """Open strategy.md in $EDITOR."""
+    editor = os.environ.get("EDITOR", "vim")
+    subprocess.run([editor, str(STRATEGY_FILE)])
+
+
+@strategy_app.command("review")
+def strategy_review():
+    """Ask the LLM to review and suggest strategy improvements."""
+    from robin.llm import build_system_prompt, chat
+
+    cfg = load_config()
+    strategy = read_strategy()
+    state = DailyState.load()
+
+    console.print("[bold]Asking agent to review strategy...[/bold]\n")
+
+    messages = [
+        {
+            "role": "user",
+            "content": (
+                f"Here is my current trading strategy:\n\n{strategy}\n\n"
+                "Please review it and suggest specific improvements. "
+                "Explain each suggestion in plain English. "
+                "Consider risk management, diversification, and whether "
+                "the rules are clear enough for automated execution."
+            ),
+        }
+    ]
+    response = chat(messages, role="reasoning", cfg=cfg, system=build_system_prompt(cfg))
+    console.print(response)
+
+
+@strategy_app.command("apply")
+def strategy_apply(
+    retro_file: str = typer.Argument(..., help="Path to retro file with approved suggestions"),
+):
+    """Apply approved suggestions from a retrospective file."""
+    from robin.journal import update_strategy
+    from robin.llm import chat
+
+    cfg = load_config()
+    retro_content = Path(retro_file).read_text()
+    current_strategy = read_strategy()
+
+    messages = [
+        {
+            "role": "user",
+            "content": (
+                f"Current strategy:\n{current_strategy}\n\n"
+                f"Retrospective with suggestions:\n{retro_content}\n\n"
+                "Apply ALL suggestions from the retrospective to the strategy. "
+                "Return the complete updated strategy.md content."
+            ),
+        }
+    ]
+    new_strategy = chat(messages, role="reasoning", cfg=cfg)
+    update_strategy(new_strategy)
+    console.print("[green]Strategy updated. Previous version saved to strategy_history/.[/green]")
+
+
+# ---------------------------------------------------------------------------
+# note
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def note(text: str = typer.Argument(..., help="Note text to add")):
+    """Add a quick note to notes.md."""
+    append_note(text, author="human")
+    console.print(f"[green]Note added.[/green]")
+
+
+# ---------------------------------------------------------------------------
+# mode
+# ---------------------------------------------------------------------------
+
+mode_app = typer.Typer(help="Get or set execution mode")
+app.add_typer(mode_app, name="mode")
+
+
+@mode_app.command("show")
+def mode_show():
+    """Show current execution mode."""
+    cfg = load_config()
+    console.print(f"Current mode: [bold]{cfg.execution.mode}[/bold]")
+
+
+@mode_app.command("set")
+def mode_set(
+    new_mode: str = typer.Argument(..., help="auto, suggest, or dry_run"),
+):
+    """Change execution mode."""
+    import yaml
+
+    valid = ("auto", "suggest", "dry_run")
+    if new_mode not in valid:
+        console.print(f"[red]Invalid mode. Choose from: {', '.join(valid)}[/red]")
+        raise typer.Exit(1)
+
+    config_path = Path("config.yaml")
+    raw = yaml.safe_load(config_path.read_text())
+    raw.setdefault("execution", {})["mode"] = new_mode
+    config_path.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    reload_config()
+    console.print(f"[green]Mode set to: {new_mode}[/green]")
+
+
+# ---------------------------------------------------------------------------
+# config
+# ---------------------------------------------------------------------------
+
+
+@app.command("config")
+def config_set(
+    key: str = typer.Argument(..., help="Dot-separated config key (e.g., risk.max_daily_loss)"),
+    value: str = typer.Argument(..., help="New value"),
+):
+    """Update a config value."""
+    import yaml
+
+    config_path = Path("config.yaml")
+    raw = yaml.safe_load(config_path.read_text())
+
+    # Navigate dot-separated key
+    parts = key.split(".")
+    target = raw
+    for part in parts[:-1]:
+        target = target.setdefault(part, {})
+
+    # Try to parse value as number/bool
+    try:
+        parsed = float(value)
+        if parsed == int(parsed):
+            parsed = int(parsed)
+        target[parts[-1]] = parsed
+    except ValueError:
+        if value.lower() in ("true", "false"):
+            target[parts[-1]] = value.lower() == "true"
+        else:
+            target[parts[-1]] = value
+
+    config_path.write_text(yaml.dump(raw, default_flow_style=False, sort_keys=False))
+    reload_config()
+    console.print(f"[green]{key} = {value}[/green]")
+
+
+# ---------------------------------------------------------------------------
+# trade (one-off manual instruction)
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def trade(instruction: str = typer.Argument(..., help='e.g., "buy 3 AAPL"')):
+    """Send a one-off trade instruction to the agent."""
+    from robin.llm import build_system_prompt, chat
+
+    cfg = load_config()
+    console.print(f"[bold]Processing: {instruction}[/bold]\n")
+
+    messages = [
+        {
+            "role": "user",
+            "content": (
+                f"The user wants to execute this trade: {instruction}\n\n"
+                "Parse this into a trade proposal and respond with JSON:\n"
+                '{"ticker": "...", "side": "buy|sell", "quantity": N, '
+                '"reasoning": "manual user request"}\n'
+                "If the instruction is unclear, explain what you need."
+            ),
+        }
+    ]
+    response = chat(messages, role="reasoning", cfg=cfg, system=build_system_prompt(cfg))
+    console.print(response)
+    console.print("\n[yellow]Note: This is a preview. Actual execution coming in a future update.[/yellow]")
+
+
+# ---------------------------------------------------------------------------
+# retro
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def retro(
+    weeks: int = typer.Option(2, "--weeks", "-w", help="Lookback period in weeks"),
+):
+    """Run a deep retrospective review."""
+    console.print(f"[bold]Running retrospective (lookback: {weeks} weeks)...[/bold]\n")
+
+    from robin.retro import run_retrospective
+
+    asyncio.run(run_retrospective(trigger="manual", lookback_weeks=weeks))
+    console.print("[green]Retrospective complete. Check journal/retro/[/green]")
+
+
+if __name__ == "__main__":
+    app()
