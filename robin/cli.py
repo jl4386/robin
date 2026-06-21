@@ -117,8 +117,14 @@ def auth():
         console.print(f"  Buying Power: ${portfolio.buying_power:,.2f}")
         console.print(f"  Positions: {len(portfolio.positions)}")
         console.print(f"\nToken saved. Future runs will reuse this session.")
-    except Exception as e:
-        console.print(f"[red]Connection failed: {e}[/red]")
+    except BaseException as e:
+        # Unwrap TaskGroup / ExceptionGroup to show the real error
+        cause = e
+        while hasattr(cause, 'exceptions') and cause.exceptions:
+            cause = cause.exceptions[0]
+        console.print(f"[red]Connection failed: {cause}[/red]")
+        import traceback
+        traceback.print_exception(type(cause), cause, cause.__traceback__)
         raise typer.Exit(1)
 
 
