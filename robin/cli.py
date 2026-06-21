@@ -100,6 +100,29 @@ def start(
 
 
 @app.command()
+def auth():
+    """Authenticate with Robinhood (opens browser for OAuth login)."""
+    from robin.broker import RobinhoodMCP
+
+    cfg = load_config()
+    broker = RobinhoodMCP(cfg=cfg)
+
+    console.print("[bold]Connecting to Robinhood...[/bold]")
+    console.print("Your browser should open for authorization.\n")
+
+    try:
+        portfolio = asyncio.run(broker.get_portfolio())
+        console.print(f"[bold green]Connected successfully![/bold green]")
+        console.print(f"  Equity: ${portfolio.equity:,.2f}")
+        console.print(f"  Buying Power: ${portfolio.buying_power:,.2f}")
+        console.print(f"  Positions: {len(portfolio.positions)}")
+        console.print(f"\nToken saved. Future runs will reuse this session.")
+    except Exception as e:
+        console.print(f"[red]Connection failed: {e}[/red]")
+        raise typer.Exit(1)
+
+
+@app.command()
 def stop():
     """Stop the running agent (sends SIGTERM to background process)."""
     pid_file = Path(".robin_pid")
