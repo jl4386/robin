@@ -112,6 +112,7 @@ class Secrets(BaseSettings):
     openai_api_key: str = ""
     robinhood_mcp_token: str = ""
     polygon_api_key: str = ""
+    newsapi_api_key: str = ""
     email_user: str = ""
     email_app_password: str = ""
     email_to: str = ""

@@ -1,15 +1,14 @@
-"""News layer with domain whitelist filtering.
+"""News layer with domain whitelist filtering and provider rotation.
 
-Fetches market news for watchlist tickers via Polygon.io.
+Fetches market news via multiple providers (Polygon.io, NewsAPI.org)
+and rotates between them to avoid throttling any single source.
 Filters by user-defined trusted sources (global + per-ticker).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-
-from polygon import RESTClient
+from urllib.parse import urlparse
 
 from robin.config import AppConfig, Secrets, get_config, get_secrets
 
@@ -25,13 +24,13 @@ class Article:
 
 
 class NewsClient:
-    """Polygon.io news client with whitelist filtering."""
+    """Multi-provider news client with whitelist filtering and rotation."""
 
     def __init__(self, cfg: AppConfig | None = None, secrets: Secrets | None = None):
         self._cfg = cfg or get_config()
         self._secrets = secrets or get_secrets()
-        self._client = RESTClient(api_key=self._secrets.polygon_api_key)
         self._news_cfg = self._cfg.news
+        self._cycle_count = 0
 
     def _is_whitelisted(self, source_domain: str, ticker: str | None = None) -> bool:
         """Check if a source domain passes the whitelist filter."""
@@ -52,29 +51,28 @@ class NewsClient:
     def _extract_domain(self, url: str) -> str:
         """Extract domain from a URL or publisher name."""
         if "://" in url:
-            from urllib.parse import urlparse
             parsed = urlparse(url)
             domain = parsed.hostname or ""
-            # Strip www. prefix
             if domain.startswith("www."):
                 domain = domain[4:]
             return domain
         return url.lower().strip()
 
-    def fetch_news(
-        self,
-        tickers: list[str],
-        limit: int | None = None,
-    ) -> list[Article]:
-        """Fetch news for given tickers, filtered by whitelist."""
-        limit = limit or self._news_cfg.max_articles_per_cycle
-        all_articles: list[Article] = []
+    # -------------------------------------------------------------------
+    # Provider: Polygon.io
+    # -------------------------------------------------------------------
+
+    def _fetch_polygon(self, tickers: list[str], limit: int) -> list[Article]:
+        from polygon import RESTClient
+
+        client = RESTClient(api_key=self._secrets.polygon_api_key)
+        articles: list[Article] = []
 
         for ticker in tickers:
             try:
-                results = self._client.list_ticker_news(
+                results = client.list_ticker_news(
                     ticker=ticker,
-                    limit=limit * 3,  # over-fetch to compensate for whitelist filtering
+                    limit=limit * 3,
                 )
                 for item in results:
                     source_url = getattr(item, "article_url", "") or ""
@@ -88,15 +86,11 @@ class NewsClient:
                         )
 
                     domain = self._extract_domain(source_name or source_url)
-
                     if not self._is_whitelisted(domain, ticker):
                         continue
 
-                    article_tickers = []
-                    for t in getattr(item, "tickers", []) or []:
-                        article_tickers.append(t)
-
-                    all_articles.append(Article(
+                    article_tickers = list(getattr(item, "tickers", []) or [])
+                    articles.append(Article(
                         title=getattr(item, "title", "") or "",
                         source=domain or source_name,
                         url=source_url,
@@ -105,14 +99,114 @@ class NewsClient:
                         tickers=article_tickers,
                     ))
             except Exception as e:
-                # Non-critical: log and continue with other tickers
-                print(f"[news] Failed to fetch news for {ticker}: {e}")
+                print(f"[news:polygon] Failed for {ticker}: {e}")
                 continue
 
-        # Deduplicate by URL and limit
+        return articles
+
+    # -------------------------------------------------------------------
+    # Provider: NewsAPI.org
+    # -------------------------------------------------------------------
+
+    def _fetch_newsapi(self, tickers: list[str], limit: int) -> list[Article]:
+        import httpx
+
+        api_key = self._secrets.newsapi_api_key
+        if not api_key:
+            return []
+
+        articles: list[Article] = []
+        # NewsAPI allows comma-separated query
+        query = " OR ".join(tickers)
+        # Build domain whitelist for NewsAPI's domains param
+        domains = ",".join(self._news_cfg.global_whitelist) if self._news_cfg.global_whitelist else ""
+
+        try:
+            params = {
+                "q": query,
+                "apiKey": api_key,
+                "language": "en",
+                "sortBy": "publishedAt",
+                "pageSize": limit * 3,
+            }
+            if domains:
+                params["domains"] = domains
+
+            resp = httpx.get("https://newsapi.org/v2/everything", params=params, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+
+            for item in data.get("articles", []):
+                source_name = item.get("source", {}).get("name", "")
+                url = item.get("url", "")
+                domain = self._extract_domain(url or source_name)
+
+                if not self._is_whitelisted(domain):
+                    continue
+
+                # Match tickers mentioned in title/description
+                text = (item.get("title", "") + " " + item.get("description", "")).upper()
+                matched_tickers = [t for t in tickers if t in text]
+
+                articles.append(Article(
+                    title=item.get("title", ""),
+                    source=domain or source_name,
+                    url=url,
+                    summary=item.get("description", "") or "",
+                    published=item.get("publishedAt", "")[:19],
+                    tickers=matched_tickers,
+                ))
+        except Exception as e:
+            print(f"[news:newsapi] Failed: {e}")
+
+        return articles
+
+    # -------------------------------------------------------------------
+    # Rotation logic
+    # -------------------------------------------------------------------
+
+    def _get_providers(self) -> list[str]:
+        """Return available providers based on configured API keys."""
+        providers = []
+        if self._secrets.polygon_api_key:
+            providers.append("polygon")
+        if self._secrets.newsapi_api_key:
+            providers.append("newsapi")
+        if not providers:
+            providers.append("polygon")  # fallback even without key (will error gracefully)
+        return providers
+
+    def fetch_news(
+        self,
+        tickers: list[str],
+        limit: int | None = None,
+    ) -> list[Article]:
+        """Fetch news, rotating provider each cycle to avoid throttling."""
+        limit = limit or self._news_cfg.max_articles_per_cycle
+        providers = self._get_providers()
+
+        # Rotate: pick provider based on cycle count
+        provider = providers[self._cycle_count % len(providers)]
+        self._cycle_count += 1
+
+        if provider == "newsapi":
+            articles = self._fetch_newsapi(tickers, limit)
+        else:
+            articles = self._fetch_polygon(tickers, limit)
+
+        # If primary provider returned nothing, try the other
+        if not articles and len(providers) > 1:
+            fallback = [p for p in providers if p != provider][0]
+            print(f"[news] {provider} returned nothing, falling back to {fallback}")
+            if fallback == "newsapi":
+                articles = self._fetch_newsapi(tickers, limit)
+            else:
+                articles = self._fetch_polygon(tickers, limit)
+
+        # Deduplicate by URL
         seen_urls: set[str] = set()
         unique: list[Article] = []
-        for a in all_articles:
+        for a in articles:
             if a.url not in seen_urls:
                 seen_urls.add(a.url)
                 unique.append(a)
