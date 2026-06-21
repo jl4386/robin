@@ -39,19 +39,64 @@ console = Console()
 
 
 @app.command()
-def start():
+def start(
+    daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background as daemon"),
+    log_file: str = typer.Option("robin.log", "--log", "-l", help="Log file path (daemon mode)"),
+):
     """Start the polling loop (runs during market hours)."""
+    cfg = load_config()
+
+    if daemon:
+        # Fork to background
+        pid_file = Path(".robin_pid")
+        if pid_file.exists():
+            old_pid = int(pid_file.read_text().strip())
+            try:
+                os.kill(old_pid, 0)  # check if alive
+                console.print(f"[red]Agent already running (PID {old_pid}). Use 'robin stop' first.[/red]")
+                raise typer.Exit(1)
+            except ProcessLookupError:
+                pid_file.unlink()
+
+        console.print(f"[bold green]Starting Robin agent (daemon)[/bold green]")
+        console.print(f"  Mode: {cfg.execution.mode}")
+        console.print(f"  Model: {cfg.llm.model}")
+        console.print(f"  Log: {log_file}")
+
+        # Spawn detached subprocess
+        log_fh = open(log_file, "a")
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "robin.cli", "start"],
+            stdout=log_fh,
+            stderr=log_fh,
+            start_new_session=True,
+        )
+        pid_file.write_text(str(proc.pid))
+        console.print(f"  PID: {proc.pid}")
+        console.print(f"\n[green]Agent running in background.[/green]")
+        console.print(f"  Use 'robin status' to check, 'robin stop' to stop.")
+        console.print(f"  Use 'tail -f {log_file}' to watch logs.")
+        return
+
+    # Foreground mode
     from robin.scheduler import Scheduler
 
-    cfg = load_config()
+    # Write PID for stop command
+    Path(".robin_pid").write_text(str(os.getpid()))
+
     console.print(f"[bold green]Starting Robin agent[/bold green]")
     console.print(f"  Mode: {cfg.execution.mode}")
     console.print(f"  Model: {cfg.llm.model}")
     console.print(f"  Poll interval: {cfg.polling.interval_minutes}m")
     console.print(f"  Daily loss limit: {cfg.risk.max_daily_loss * 100:.0f}%")
 
-    scheduler = Scheduler(cfg=cfg)
-    asyncio.run(scheduler.run())
+    try:
+        scheduler = Scheduler(cfg=cfg)
+        asyncio.run(scheduler.run())
+    finally:
+        pid_file = Path(".robin_pid")
+        if pid_file.exists():
+            pid_file.unlink()
 
 
 @app.command()
