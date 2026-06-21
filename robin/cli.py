@@ -527,6 +527,18 @@ def trade(instruction: str = typer.Argument(..., help='e.g., "buy 3 AAPL"')):
 
 
 @app.command()
+def compact():
+    """Compact today's journal entries into a summary + archive."""
+    from robin.journal import compact_journal
+
+    console.print("[bold]Compacting journal...[/bold]")
+    if compact_journal():
+        console.print("[green]Journal compacted. Raw entries archived to journal/archive/[/green]")
+    else:
+        console.print("[yellow]Nothing to compact.[/yellow]")
+
+
+@app.command()
 def retro(
     weeks: int = typer.Option(2, "--weeks", "-w", help="Lookback period in weeks"),
 ):

@@ -22,6 +22,7 @@ from robin.executor import Executor
 from robin.journal import (
     append_journal_entry,
     append_note,
+    compact_journal,
     read_watchlist,
     update_watchlist,
 )
@@ -40,6 +41,7 @@ class Scheduler:
         self._last_model = self._cfg.llm.model
         self._on_approval_needed: Callable | None = None
         self._on_halt: Callable | None = None
+        self._compacted_today: str | None = None  # date string of last compaction
 
     def set_callbacks(
         self,
@@ -211,6 +213,15 @@ class Scheduler:
                     )
                 await asyncio.sleep(interval)
             else:
+                # Compact journal once at market close each day
+                today = datetime.now(self._tz).strftime("%Y-%m-%d")
+                if self._compacted_today != today:
+                    self._compacted_today = today
+                    try:
+                        compact_journal(today)
+                    except Exception as e:
+                        print(f"[scheduler] Journal compaction failed: {e}")
+
                 next_open = self._next_market_open()
                 now = datetime.now(self._tz)
                 wait = (next_open - now).total_seconds()
