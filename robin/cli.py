@@ -63,10 +63,10 @@ def start(
         console.print(f"  Model: {cfg.llm.model}")
         console.print(f"  Log: {log_file}")
 
-        # Spawn detached subprocess
+        # Spawn detached subprocess (-u = unbuffered stdout so logs appear immediately)
         log_fh = open(log_file, "a")
         proc = subprocess.Popen(
-            [sys.executable, "-m", "robin.cli", "start"],
+            [sys.executable, "-u", "-m", "robin.cli", "start"],
             stdout=log_fh,
             stderr=log_fh,
             start_new_session=True,
