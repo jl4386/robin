@@ -258,16 +258,36 @@ def stop():
         console.print("[yellow]No running agent found. Use Ctrl+C if running in foreground.[/yellow]")
 
 
+def _agent_process_status() -> tuple[bool, str]:
+    """Check if agent is running. Returns (is_running, mode_label)."""
+    pid_file = Path(".robin_pid")
+    if not pid_file.exists():
+        return False, ""
+    try:
+        pid = int(pid_file.read_text().strip())
+        os.kill(pid, 0)  # 0 = just check existence
+        # If our own PID matches, it's foreground; otherwise daemon
+        mode_label = "foreground" if pid == os.getpid() else "daemon"
+        return True, f"running (pid={pid}, {mode_label})"
+    except (ProcessLookupError, ValueError):
+        return False, ""
+
+
 @app.command()
 def status():
-    """Show current positions, today's P&L, and agent mode."""
+    """Show agent status: running state, P&L, and recent journal entries."""
     cfg = load_config()
     state = DailyState.load()
+
+    # Agent process status
+    is_running, run_label = _agent_process_status()
+    run_display = f"[green]{run_label}[/green]" if is_running else "[yellow]stopped[/yellow]"
 
     table = Table(title="Robin Agent Status")
     table.add_column("Setting", style="cyan")
     table.add_column("Value", style="white")
 
+    table.add_row("Agent", run_display)
     table.add_row("Mode", cfg.execution.mode)
     table.add_row("Model", cfg.llm.model)
     table.add_row("Date", state.date or "(not started)")
@@ -277,7 +297,7 @@ def status():
         f"${state.realized_pl:+,.2f}" if state.date else "—",
     )
     table.add_row("Trades Today", str(state.trades_count))
-    table.add_row("Halted", "YES" if state.halted else "no")
+    table.add_row("Halted", "[red]YES[/red]" if state.halted else "no")
     table.add_row("Cooldown", f"{state.cooldown_remaining} cycles" if state.cooldown_remaining else "none")
     table.add_row("Approval Threshold", f"{cfg.execution.approval_threshold * 100:.0f}%")
     table.add_row("Max Daily Loss", f"{cfg.risk.max_daily_loss * 100:.0f}%")
@@ -288,6 +308,16 @@ def status():
     pinned, auto = read_watchlist()
     if pinned or auto:
         console.print(f"\n[bold]Watchlist[/bold]: pinned={pinned}, auto={auto}")
+
+    # Last 2 journal entries
+    if JOURNAL_FILE.exists():
+        content = JOURNAL_FILE.read_text()
+        # Split on entry separators and grab last 2 blocks
+        blocks = [b.strip() for b in content.split("---") if b.strip() and not b.strip().startswith("#")]
+        if blocks:
+            console.print("\n[bold]Recent Journal[/bold]")
+            for block in blocks[-2:]:
+                console.print(f"[dim]---[/dim]\n{block}")
 
 
 # ---------------------------------------------------------------------------
