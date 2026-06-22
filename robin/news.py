@@ -72,11 +72,11 @@ class NewsClient:
             try:
                 results = client.list_ticker_news(
                     ticker=ticker,
-                    limit=min(limit * 3, 50),  # page size, not total
+                    limit=limit,  # one page only — avoids pagination API calls
                 )
                 count = 0
                 for item in results:
-                    if count >= limit * 3:
+                    if count >= limit:
                         break
                     count += 1
                     source_url = getattr(item, "article_url", "") or ""
@@ -180,6 +180,9 @@ class NewsClient:
             providers.append("polygon")  # fallback even without key (will error gracefully)
         return providers
 
+    # Polygon free tier: 5 req/min. Cap tickers per cycle to stay safe.
+    _POLYGON_MAX_TICKERS = 3
+
     def fetch_news(
         self,
         tickers: list[str],
@@ -194,9 +197,17 @@ class NewsClient:
         self._cycle_count += 1
 
         if provider == "newsapi":
+            # NewsAPI handles all tickers in one OR query — no rate limit issue
             articles = self._fetch_newsapi(tickers, limit)
         else:
-            articles = self._fetch_polygon(tickers, limit)
+            # Polygon: cap to N tickers per cycle, rotating through the full list
+            if len(tickers) > self._POLYGON_MAX_TICKERS:
+                offset = (self._cycle_count - 1) % len(tickers)
+                rotated = tickers[offset:] + tickers[:offset]
+                tickers_batch = rotated[:self._POLYGON_MAX_TICKERS]
+            else:
+                tickers_batch = tickers
+            articles = self._fetch_polygon(tickers_batch, limit)
 
         # If primary provider returned nothing, try the other
         if not articles and len(providers) > 1:

@@ -72,7 +72,11 @@ class RobinhoodMCP:
 
     @asynccontextmanager
     async def _session(self) -> AsyncIterator[ClientSession]:
-        """Open an authenticated MCP session."""
+        """Open an authenticated MCP session.
+
+        Note: Robinhood returns 400 on session termination — the MCP SDK prints
+        'Session termination failed: 400' on cleanup. This is harmless.
+        """
         oauth_provider = create_oauth_provider(self._mcp_url)
         async with streamablehttp_client(url=self._mcp_url, auth=oauth_provider) as (r, w, _):
             async with ClientSession(r, w) as session:
