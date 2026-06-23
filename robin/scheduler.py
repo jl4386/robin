@@ -169,6 +169,15 @@ class Scheduler:
 
             if exec_result.executed:
                 print(f"  [EXECUTED] {proposal.side.upper()} {proposal.quantity} {proposal.ticker}")
+            elif exec_result.rejection_reason == "dry_run":
+                est = proposal.estimated_price or 0
+                value = est * proposal.quantity
+                conf = f"{proposal.confidence:.0%}" if proposal.confidence else "?"
+                print(
+                    f"  [DRY RUN] {proposal.side.upper()} {proposal.quantity} {proposal.ticker}"
+                    f" @ ~${est:.2f} (≈${value:.0f}) | confidence: {conf}"
+                )
+                print(f"           {proposal.reasoning[:120]}")
             elif "approval" in exec_result.rejection_reason:
                 print(f"  [APPROVAL NEEDED] {proposal.side.upper()} {proposal.quantity} {proposal.ticker}")
                 if self._on_approval_needed:

@@ -90,7 +90,7 @@ class Executor:
 
         # --- dry_run mode ---
         if mode == "dry_run":
-            return ExecutionDecision(proposal, "skip", "dry_run mode")
+            return ExecutionDecision(proposal, "skip", "dry_run")
 
         # --- daily halt check ---
         if self._state.halted:
@@ -177,14 +177,15 @@ class Executor:
             return ExecutionResult(proposal, False, rejection_reason=decision.reason)
 
         if decision.action == "skip":
+            status = "dry_run" if decision.reason == "dry_run" else "skipped"
             log_trade(
                 ticker=proposal.ticker,
                 side=proposal.side,
                 quantity=proposal.quantity,
                 price=proposal.estimated_price,
                 strategy="agent",
-                reasoning=f"SKIPPED ({decision.reason}): {proposal.reasoning}",
-                status="skipped",
+                reasoning=proposal.reasoning,
+                status=status,
             )
             return ExecutionResult(proposal, False, rejection_reason=decision.reason)
 
