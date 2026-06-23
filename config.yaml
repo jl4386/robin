@@ -8,10 +8,10 @@ polling:
   interval_minutes: 5
   trading_hours:
     start: 09:45
-    end: "15:45"
+    end: '15:45'
     timezone: America/New_York
 execution:
-  mode: auto
+  mode: dry_run
   approval_threshold: 0.3
 risk:
   max_position_size: 0.3
@@ -25,16 +25,16 @@ news:
   provider: polygon
   max_articles_per_cycle: 5
   global_whitelist:
-    - reuters.com
-    - bloomberg.com
-    - wsj.com
-    - seekingalpha.com
-    - fool.com
-    - marketwatch.com
-    - finance.yahoo.com
-    - globenewswire.com
-    - businesswire.com
-    - prnewswire.com
+  - reuters.com
+  - bloomberg.com
+  - wsj.com
+  - seekingalpha.com
+  - fool.com
+  - marketwatch.com
+  - finance.yahoo.com
+  - globenewswire.com
+  - businesswire.com
+  - prnewswire.com
 notifications:
   channels:
     email:
@@ -43,23 +43,23 @@ notifications:
       host: smtp.gmail.com
       port: 587
       triggers:
-        - daily_summary
-        - retro_report
-        - approval_request
-        - agent_halted
-        - model_swap
-        - deep_review
+      - daily_summary
+      - retro_report
+      - approval_request
+      - agent_halted
+      - model_swap
+      - deep_review
 retrospective:
   enabled: true
   schedule: 0 18 * * 0/2
   lookback_weeks: 2
   auto_apply_strategy: true
   triggers:
-    - schedule
-    - model_swap
-    - manual
+  - schedule
+  - model_swap
+  - manual
 i18n:
   languages:
-    - en
-    - zh
+  - en
+  - zh
   email_format: combined
