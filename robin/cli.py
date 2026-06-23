@@ -78,11 +78,21 @@ def start(
         console.print(f"  Use 'tail -f {log_file}' to watch logs.")
         return
 
-    # Foreground mode
+    # Foreground mode — check for existing instance first
+    pid_file = Path(".robin_pid")
+    if pid_file.exists():
+        try:
+            old_pid = int(pid_file.read_text().strip())
+            os.kill(old_pid, 0)
+            console.print(f"[red]Agent already running (PID {old_pid}). Use 'robin stop' first.[/red]")
+            raise typer.Exit(1)
+        except ProcessLookupError:
+            pid_file.unlink()
+
     from robin.scheduler import Scheduler
 
     # Write PID for stop command
-    Path(".robin_pid").write_text(str(os.getpid()))
+    pid_file.write_text(str(os.getpid()))
 
     console.print(f"[bold green]Starting Robin agent[/bold green]")
     console.print(f"  Mode: {cfg.execution.mode}")
