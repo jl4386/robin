@@ -193,35 +193,27 @@ class NewsClient:
         tickers: list[str],
         limit: int | None = None,
     ) -> list[Article]:
-        """Fetch news, rotating provider each cycle to avoid throttling."""
+        """Fetch news — NewsAPI primary (all tickers in one call), Polygon fallback."""
         limit = limit or self._news_cfg.max_articles_per_cycle
         providers = self._get_providers()
 
-        # Rotate: pick provider based on cycle count
-        provider = providers[self._cycle_count % len(providers)]
-        self._cycle_count += 1
-
-        if provider == "newsapi":
-            # NewsAPI handles all tickers in one OR query — no rate limit issue
+        # NewsAPI first — covers all tickers in one OR query with no rate limit issue
+        if "newsapi" in providers:
             articles = self._fetch_newsapi(tickers, limit)
-        else:
-            # Polygon: cap to N tickers per cycle, rotating through the full list
+            if articles:
+                return articles[:limit]
+
+        # Polygon fallback: cap to N tickers per cycle, rotating through the list
+        articles: list[Article] = []
+        if "polygon" in providers:
             if len(tickers) > self._POLYGON_MAX_TICKERS:
-                offset = (self._cycle_count - 1) % len(tickers)
+                offset = self._cycle_count % len(tickers)
+                self._cycle_count += 1
                 rotated = tickers[offset:] + tickers[:offset]
                 tickers_batch = rotated[:self._POLYGON_MAX_TICKERS]
             else:
                 tickers_batch = tickers
             articles = self._fetch_polygon(tickers_batch, limit)
-
-        # If primary provider returned nothing, try the other
-        if not articles and len(providers) > 1:
-            fallback = [p for p in providers if p != provider][0]
-            print(f"[news] {provider} returned nothing, falling back to {fallback}")
-            if fallback == "newsapi":
-                articles = self._fetch_newsapi(tickers, limit)
-            else:
-                articles = self._fetch_polygon(tickers, limit)
 
         # Deduplicate by URL
         seen_urls: set[str] = set()
