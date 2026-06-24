@@ -77,7 +77,16 @@ def start(
         # at startup (foreground path). Writing it here races with the subprocess
         # check and causes it to see its own PID and exit as "already running".
         console.print(f"  PID: {proc.pid}")
-        console.print(f"\n[green]Agent running in background.[/green]")
+        # Wait for child to write .robin_pid so status doesn't race
+        import time as _time
+        for _ in range(50):  # up to 5s
+            if pid_file.exists():
+                break
+            _time.sleep(0.1)
+        if pid_file.exists():
+            console.print(f"[green]Agent running in background.[/green]")
+        else:
+            console.print(f"[yellow]Agent started (PID {proc.pid}), PID file pending...[/yellow]")
         console.print(f"  Use 'robin status' to check, 'robin stop' to stop.")
         console.print(f"  Use 'tail -f {log_file}' to watch logs.")
         return
