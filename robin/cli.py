@@ -456,6 +456,39 @@ def strategy_apply(
 
 
 # ---------------------------------------------------------------------------
+# snap
+# ---------------------------------------------------------------------------
+
+
+@app.command()
+def snap():
+    """Show current equity, buying power, and all holdings."""
+    from robin.broker import RobinhoodMCP
+
+    cfg = load_config()
+    broker = RobinhoodMCP(cfg=cfg)
+
+    async def _fetch():
+        return await broker.get_portfolio()
+
+    portfolio = asyncio.run(_fetch())
+
+    table = Table(title="Portfolio Snapshot")
+    table.add_column("", style="cyan")
+    table.add_column("", style="white", justify="right")
+
+    table.add_row("Equity", f"${portfolio.equity:,.2f}")
+    table.add_row("Buying Power", f"${portfolio.buying_power:,.2f}")
+
+    if portfolio.positions:
+        table.add_section()
+        for pos in sorted(portfolio.positions, key=lambda p: p.market_value, reverse=True):
+            table.add_row(pos.ticker, f"${pos.market_value:,.2f}")
+
+    console.print(table)
+
+
+# ---------------------------------------------------------------------------
 # note
 # ---------------------------------------------------------------------------
 
