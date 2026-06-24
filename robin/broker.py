@@ -132,42 +132,66 @@ class RobinhoodMCP:
         result = await self._call_tool("get_portfolio")
         data = _extract_data(result)
 
-        positions = []
-        for p in data.get("positions", []):
-            positions.append(Position(
-                ticker=p.get("symbol", ""),
-                quantity=float(p.get("quantity", 0)),
-                avg_cost=float(p.get("average_buy_price", 0)),
-                current_price=float(p.get("current_price", 0)),
-                market_value=float(p.get("market_value", 0)),
-                unrealized_pl=float(p.get("unrealized_pl", 0)),
-                unrealized_pl_pct=float(p.get("unrealized_pl_pct", 0)),
-            ))
+        # Robinhood's get_portfolio returns total_value + a nested buying_power
+        # object; positions are NOT included here (they live in get_equity_positions).
+        equity = float(data.get("total_value", data.get("equity", 0)) or 0)
+        bp = data.get("buying_power", 0)
+        if isinstance(bp, dict):
+            bp = bp.get("buying_power", bp.get("unleveraged_buying_power", 0))
+        buying_power = float(bp or 0)
+
+        positions = await self.get_equity_positions()
 
         return Portfolio(
-            equity=float(data.get("equity", 0)),
-            buying_power=float(data.get("buying_power", 0)),
+            equity=equity,
+            buying_power=buying_power,
             positions=positions,
         )
 
     async def get_buying_power(self) -> float:
-        result = await self._call_tool("get_accounts")
+        """Return current buying power from the agentic account."""
+        if not self._account_number:
+            await self.connect()
+        result = await self._call_tool("get_portfolio")
         data = _extract_data(result)
-        return float(data.get("buying_power", 0))
+        bp = data.get("buying_power", 0)
+        if isinstance(bp, dict):
+            bp = bp.get("buying_power", bp.get("unleveraged_buying_power", 0))
+        return float(bp or 0)
 
     async def get_equity_positions(self) -> list[Position]:
         result = await self._call_tool("get_equity_positions")
         data = _extract_data(result)
+        raw = data if isinstance(data, list) else data.get("positions", [])
+
+        # Robinhood's positions endpoint omits current price — fetch quotes to
+        # compute market value and unrealized P&L.
+        symbols = [p.get("symbol", "") for p in raw if p.get("symbol")]
+        quotes: dict[str, float] = {}
+        if symbols:
+            try:
+                quotes = await self.get_quotes(list(dict.fromkeys(symbols)))
+            except Exception:
+                pass
+
         positions = []
-        for p in data if isinstance(data, list) else data.get("positions", []):
+        for p in raw:
+            ticker = p.get("symbol", "")
+            quantity = float(p.get("quantity", 0))
+            avg_cost = float(p.get("average_buy_price", 0) or 0)
+            current_price = quotes.get(ticker, 0.0)
+            market_value = quantity * current_price
+            cost_basis = quantity * avg_cost
+            unrealized_pl = market_value - cost_basis
+            unrealized_pl_pct = (unrealized_pl / cost_basis) if cost_basis > 0 else 0.0
             positions.append(Position(
-                ticker=p.get("symbol", ""),
-                quantity=float(p.get("quantity", 0)),
-                avg_cost=float(p.get("average_buy_price", 0)),
-                current_price=float(p.get("current_price", 0)),
-                market_value=float(p.get("market_value", 0)),
-                unrealized_pl=float(p.get("unrealized_pl", 0)),
-                unrealized_pl_pct=float(p.get("unrealized_pl_pct", 0)),
+                ticker=ticker,
+                quantity=quantity,
+                avg_cost=avg_cost,
+                current_price=current_price,
+                market_value=market_value,
+                unrealized_pl=unrealized_pl,
+                unrealized_pl_pct=unrealized_pl_pct,
             ))
         return positions
 
@@ -290,15 +314,26 @@ class RobinhoodMCP:
 # ---------------------------------------------------------------------------
 
 def _extract_data(result: Any) -> Any:
-    """Extract data from MCP tool result, handling various response formats."""
+    """Extract data from MCP tool result, handling various response formats.
+
+    Robinhood's MCP wraps every payload as {"data": <payload>, "guide": "..."}.
+    We unwrap the `data` envelope so callers see the actual payload directly.
+    """
+    payload: Any = result
     if hasattr(result, "content"):
         for block in result.content:
             if hasattr(block, "text"):
                 try:
-                    return json.loads(block.text)
+                    payload = json.loads(block.text)
                 except (json.JSONDecodeError, TypeError):
                     return {"raw": block.text}
-    return result if isinstance(result, (dict, list)) else {}
+                break
+
+    # Unwrap {"data": ..., "guide": ...} envelope
+    if isinstance(payload, dict) and "data" in payload and set(payload) <= {"data", "guide"}:
+        payload = payload["data"]
+
+    return payload if isinstance(payload, (dict, list)) else {}
 
 
 def _find_account_number(data: Any) -> str | None:
