@@ -13,7 +13,9 @@ Markdown journal as its memory.
 - **Robinhood Agentic Trading** via MCP with OAuth 2.1
 - **Auto / suggest / dry_run** execution modes
 - **Percentage-based risk controls** — daily loss limit, position sizing, concentration
-- **News** from Polygon.io + NewsAPI with domain whitelist and provider rotation
+- **News** from Polygon.io + NewsAPI, curated to 7 financial journalism sources (no PR wires)
+- **Real-time price data** via yfinance — price, change%, PE, analyst targets, Beta, volume, short interest
+- **Trade execution safety** — detects phantom "executed" status when orders actually fail (insufficient funds, etc.)
 - **Markdown journal** — trade log, strategy, human↔agent notes, watchlist
 - **Bi-weekly retrospective** — deep review with bilingual output (EN + ZH), auto-applies strategy updates
 - **Email notifications** — trade approvals, daily summaries, retro reports via Gmail SMTP
@@ -220,11 +222,14 @@ polling:
     timezone: America/New_York
 
 news:
-  global_whitelist:             # only trust articles from these domains
+  global_whitelist:             # 7 curated financial journalism sources — no PR wires
     - reuters.com
     - bloomberg.com
+    - wsj.com
     - seekingalpha.com
     - fool.com
+    - marketwatch.com
+    - finance.yahoo.com
 ```
 
 ---
@@ -243,6 +248,11 @@ robin auth    # re-authenticate
 **No news articles**
 - Polygon free tier: 5 requests/min — don't test rapidly
 - Check your whitelist in `config.yaml` — may be filtering all sources
+- NewsAPI is the fallback provider; both have rate limits on free tiers
+
+**Trades showing as executed but not reflected in portfolio**
+- The agent now detects phantom "executed" status from the MCP layer — if a trade fails (insufficient funds, etc.), it will be logged as failed rather than appearing to succeed
+- Check `robin journal` for RuntimeError messages from place_order
 
 **Email not sending**
 - Use a Gmail App Password (16 chars, no spaces, no hyphens)
