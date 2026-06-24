@@ -229,7 +229,7 @@ class RobinhoodMCP:
         result = await self._call_tool("review_equity_order", {
             "symbol": ticker,
             "side": side,
-            "quantity": quantity,
+            "quantity": str(quantity),  # MCP expects string, not number
         })
         data = _extract_data(result)
         return OrderPreview(
@@ -245,7 +245,7 @@ class RobinhoodMCP:
         self,
         ticker: str,
         side: str,
-        quantity: float,
+        quantity: float | str,
         order_type: str = "market",
         limit_price: float | None = None,
     ) -> Order:
@@ -253,7 +253,7 @@ class RobinhoodMCP:
         args: dict[str, Any] = {
             "symbol": ticker,
             "side": side,
-            "quantity": quantity,
+            "quantity": str(quantity),  # MCP expects string, not number
             "type": order_type,
         }
         if limit_price is not None:

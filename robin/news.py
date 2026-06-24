@@ -8,6 +8,7 @@ Filters by user-defined trusted sources (global + per-ticker).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from time import sleep
 from urllib.parse import urlparse
 
 from robin.config import AppConfig, Secrets, get_config, get_secrets
@@ -106,6 +107,9 @@ class NewsClient:
                 print(f"[news:polygon] Failed for {ticker}: {e}")
                 continue
 
+            # Rate limit: sleep between ticker requests
+            sleep(self._POLYGON_REQUEST_DELAY)
+
         return articles
 
     # -------------------------------------------------------------------
@@ -180,8 +184,9 @@ class NewsClient:
             providers.append("polygon")  # fallback even without key (will error gracefully)
         return providers
 
-    # Polygon free tier: 5 req/min. Cap tickers per cycle to stay safe.
-    _POLYGON_MAX_TICKERS = 3
+    # Polygon free tier: 5 req/min. Cap tickers per cycle and add delay.
+    _POLYGON_MAX_TICKERS = 1
+    _POLYGON_REQUEST_DELAY = 3.0  # seconds between ticker requests
 
     def fetch_news(
         self,
