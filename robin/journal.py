@@ -86,18 +86,28 @@ def log_trade(
     reasoning: str,
     status: str = "executed",
 ) -> None:
-    """Append a trade record to trades.md."""
+    """Prepend a trade record to trades.md (newest first)."""
     _ensure_file(TRADES_FILE, "# Trade Log\n\n| Date | Ticker | Side | Qty | Price | Strategy | Status |\n|------|--------|------|-----|-------|----------|--------|\n")
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     price_str = f"${price:.2f}" if price else "market"
 
     row = f"| {now} | {ticker} | {side} | {quantity} | {price_str} | {strategy} | {status} |\n"
-    with open(TRADES_FILE, "a") as f:
-        f.write(row)
+    detail = f"\n> **{now} {ticker} {side}**: {reasoning}\n\n"
 
-    # Also append detailed reasoning block below the table
-    with open(TRADES_FILE, "a") as f:
-        f.write(f"\n> **{now} {ticker} {side}**: {reasoning}\n\n")
+    # Prepend new entry after the header (line 5) so newest appears first
+    lines = TRADES_FILE.read_text().splitlines(keepends=True)
+    # Split at the end of header (first empty line after table header)
+    header_end = 0
+    for i, line in enumerate(lines):
+        if line.strip() == "" and i >= 4:
+            header_end = i + 1
+            break
+    if header_end == 0:
+        header_end = len(lines)
+
+    body = "".join(lines[header_end:])
+    header = "".join(lines[:header_end])
+    TRADES_FILE.write_text(f"{header}{row}{detail}{body}")
 
 
 # ---------------------------------------------------------------------------
