@@ -89,12 +89,12 @@ class RobinhoodMCP:
                 await session.initialize()
                 yield session
 
-    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        """Call an MCP tool, auto-injecting account_number."""
+    async def _call_tool(self, name: str, arguments: dict[str, Any] | None = None, inject_account: bool = True) -> Any:
+        """Call an MCP tool, auto-injecting account_number (unless inject_account=False)."""
         args = dict(arguments) if arguments else {}
 
         # Inject account_number if we have it and the call doesn't already include one
-        if self._account_number and "account_number" not in args:
+        if inject_account and self._account_number and "account_number" not in args:
             args["account_number"] = self._account_number
 
         async with self._session() as session:
@@ -281,11 +281,13 @@ class RobinhoodMCP:
 
     async def get_quotes(self, tickers: list[str]) -> dict[str, float]:
         """Get current prices for a list of tickers."""
-        result = await self._call_tool("get_equity_quotes", {"symbols": tickers})
+        result = await self._call_tool("get_equity_quotes", {"symbols": tickers}, inject_account=False)
         data = _extract_data(result)
         quotes = {}
-        items = data if isinstance(data, list) else data.get("quotes", [])
-        for q in items:
+        # Response: {data: {results: [{quote: {symbol, last_trade_price, ...}}]}}
+        items = data if isinstance(data, list) else data.get("results", data.get("quotes", []))
+        for item in items:
+            q = item.get("quote", item) if isinstance(item, dict) else item
             symbol = q.get("symbol", "")
             price = float(q.get("last_trade_price", q.get("price", 0)))
             if symbol:
