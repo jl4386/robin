@@ -42,6 +42,7 @@ class Scheduler:
         self._on_approval_needed: Callable | None = None
         self._on_halt: Callable | None = None
         self._compacted_today: str | None = None  # date string of last compaction
+        self.stopped_intentionally = False
 
     def set_callbacks(
         self,
@@ -200,6 +201,7 @@ class Scheduler:
         def _stop(sig, frame):
             print("\n[scheduler] Shutting down...")
             self._running = False
+            self.stopped_intentionally = True
 
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)

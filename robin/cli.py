@@ -6,6 +6,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import typer
@@ -103,8 +104,15 @@ def start(
     console.print(f"  Daily loss limit: {cfg.risk.max_daily_loss * 100:.0f}%")
 
     try:
-        scheduler = Scheduler(cfg=cfg)
-        asyncio.run(scheduler.run())
+        while True:
+            cfg = get_config()
+            scheduler = Scheduler(cfg=cfg)
+            asyncio.run(scheduler.run())
+            if scheduler.stopped_intentionally:
+                break
+            # Unexpected exit — restart so market open is never missed
+            print("[daemon] Scheduler exited unexpectedly, restarting in 10s...")
+            time.sleep(10)
     finally:
         pid_file = Path(".robin_pid")
         if pid_file.exists():
