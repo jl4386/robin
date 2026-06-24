@@ -71,7 +71,9 @@ def start(
             stderr=log_fh,
             start_new_session=True,
         )
-        pid_file.write_text(str(proc.pid))
+        # Don't write the PID file here — the subprocess writes its own PID
+        # at startup (foreground path). Writing it here races with the subprocess
+        # check and causes it to see its own PID and exit as "already running".
         console.print(f"  PID: {proc.pid}")
         console.print(f"\n[green]Agent running in background.[/green]")
         console.print(f"  Use 'robin status' to check, 'robin stop' to stop.")
