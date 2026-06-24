@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import subprocess
 import sys
@@ -93,6 +94,9 @@ def start(
             pid_file.unlink()
 
     from robin.scheduler import Scheduler
+
+    # Emit DEBUG logs to stdout so they land in the daemon log file
+    logging.basicConfig(level=logging.DEBUG, stream=sys.stdout, format="%(message)s")
 
     # Write PID for stop command
     pid_file.write_text(str(os.getpid()))

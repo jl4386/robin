@@ -10,6 +10,7 @@ Injects account_number into all subsequent tool calls automatically.
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
@@ -19,6 +20,11 @@ from mcp.client.streamable_http import streamablehttp_client
 
 from robin.auth import create_oauth_provider
 from robin.config import AppConfig, Secrets, get_config, get_secrets
+
+logger = logging.getLogger(__name__)
+
+# The Robinhood MCP server returns 400 on session DELETE — harmless, silence it.
+logging.getLogger("mcp.client.streamable_http").setLevel(logging.ERROR)
 
 
 @dataclass
@@ -106,19 +112,19 @@ class RobinhoodMCP:
             tools_result = await session.list_tools()
             if hasattr(tools_result, "tools"):
                 self._available_tools = [t.name for t in tools_result.tools]
-                print(f"[broker] Available tools: {', '.join(self._available_tools)}")
+                logger.debug("[broker] Available tools: %s", ', '.join(self._available_tools))
 
             # Get accounts to find the agentic account number
             result = await session.call_tool("get_accounts", {})
             data = _extract_data(result)
-            print(f"[broker] Accounts response: {json.dumps(data, indent=2)[:2000]}")
+            logger.debug("[broker] Accounts response: %s", json.dumps(data, indent=2)[:2000])
 
             # Try to extract account number from various response shapes
             self._account_number = _find_account_number(data)
             if self._account_number:
-                print(f"[broker] Using account: {self._account_number}")
+                logger.debug("[broker] Using account: %s", self._account_number)
             else:
-                print("[broker] Warning: could not auto-detect account number")
+                logger.warning("[broker] Warning: could not auto-detect account number")
 
     # -----------------------------------------------------------------------
     # Portfolio & Positions
