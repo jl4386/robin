@@ -261,6 +261,11 @@ class RobinhoodMCP:
 
         result = await self._call_tool("place_equity_order", args)
         data = _extract_data(result)
+        # Detect API errors disguised as text responses
+        raw = data.get("raw", "")
+        if raw:
+            if "API error" in raw or "error" in raw.lower():
+                raise RuntimeError(f"Robinhood order rejected: {raw.split(chr(10))[0][:120]}")
         return Order(
             id=data.get("id", ""),
             ticker=ticker,

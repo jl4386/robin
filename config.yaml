@@ -32,9 +32,6 @@ news:
   - fool.com
   - marketwatch.com
   - finance.yahoo.com
-  - globenewswire.com
-  - businesswire.com
-  - prnewswire.com
 notifications:
   channels:
     email:
